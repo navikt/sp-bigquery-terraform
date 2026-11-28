@@ -1,6 +1,21 @@
 # bomlo-bigquery-terraform
 
-Terraform-scipts for å opprette BigQuery-ressurser for Team SAS
+Terraform-scripts for å opprette BigQuery-ressurser for Team SAS
+
+## Hva repoet setter opp
+
+Ressursene ligger i `dev/` og `prod/`, med felles moduler i `modules/`. GitHub Actions kjører `terraform plan` og
+`terraform apply` for begge miljøene ved push til main.
+
+- **Datastreams** som kopierer databaser fra Postgres til BigQuery: spaghet, spre-styringsinfo og dataproduktet
+  førstegangsbehandling (bare spre-styringsinfo i dev). Med dem følger nettverk, en proxy-VM, hemmeligheter og
+  varsler til Slack når en stream sender svært få hendelser eller får hendelser den ikke støtter.
+- **BigQuery-koblinger** til Postgres-databasene til blant andre Spesialist, Spare, Spedisjon og spaghet, så vi kan
+  spørre direkte mot dem fra BigQuery. En planlagt spørring henter data fra spaghet til BigQuery.
+- **Views for Team Sak** med saksbehandlingsstatistikk, basert på dataene fra spre-styringsinfo.
+- **Et datasett koblet til sikkerloggene** i GCP-logging, så de kan søkes i fra BigQuery.
+- **Bøtter** for Terraform-state og dbt-state, og en workload identity-pool som lar
+  [sp-dbt](https://github.com/navikt/sp-dbt) kjøre mot BigQuery fra GitHub Actions.
 
 ## Hvordan kjøre Terraform lokalt
 
@@ -158,4 +173,4 @@ Fremgangsmåten blir da:
 
 Spørsmål knyttet til koden eller prosjektet kan stilles som issues her på GitHub.
 
-Interne henvendelser kan sendes via Slack i kanalen [#team-sas-værsågod](https://nav-it.slack.com/archives/C019637N90X).
+Interne henvendelser kan sendes via Slack i kanalen [#sykepenger-værsågod](https://nav-it.slack.com/archives/C019637N90X).
