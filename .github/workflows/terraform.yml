@@ -1,5 +1,8 @@
 name: "Terraform"
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
@@ -9,21 +12,18 @@ on:
 permissions:
   contents: read
 
-env:
-  DEV_DIR: './dev'
-  PROD_DIR: './prod'
-
 jobs:
-  terraform-plan-dev:
-    name: "terraform plan gcp-dev"
+  terraform-validate:
+    name: "Validate Terraform gcp-${{ matrix.environment }}"
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    concurrency: terraform-plan-dev
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prod]
     defaults:
       run:
-        working-directory: ${{ env.DEV_DIR }}
-
-    env:
-      GOOGLE_CREDENTIALS: ${{ secrets.GCP_SECRET_DEV }}
+        working-directory: ./${{ matrix.environment }}
     steps:
       - name: "Checkout code"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,91 +31,56 @@ jobs:
       - name: Run 'terraform setup'
         uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5
 
+      - name: Run 'terraform fmt'
+        working-directory: .
+        run: terraform fmt -check -recursive
+
       - name: Run 'terraform init'
-        run: terraform init
+        run: terraform init -backend=false -lockfile=readonly
+
+      - name: Run 'terraform validate'
+        run: terraform validate
+
+  terraform:
+    name: "Terraform gcp-${{ matrix.environment }}"
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: dev
+            credentials_secret: GCP_SECRET_DEV
+          - environment: prod
+            credentials_secret: GCP_SECRET_PROD
+    concurrency:
+      group: terraform-${{ matrix.environment }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: ./${{ matrix.environment }}
+
+    env:
+      GOOGLE_CREDENTIALS: ${{ secrets[matrix.credentials_secret] }}
+    steps:
+      - name: "Checkout code"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run 'terraform setup'
+        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+
+      - name: Run 'terraform init'
+        run: terraform init -lockfile=readonly
 
       - name: Run 'terraform fmt'
-        run: terraform fmt -check
+        working-directory: .
+        run: terraform fmt -check -recursive
 
       - name: Run 'terraform validate'
         run: terraform validate
 
       - name: Run 'terraform plan'
-        run: terraform plan
-
-  terraform-plan-prod:
-    name: "terraform plan gcp-prod"
-    runs-on: ubuntu-latest
-    concurrency: terraform-plan-prod
-    defaults:
-      run:
-        working-directory: ${{ env.PROD_DIR }}
-
-    env:
-      GOOGLE_CREDENTIALS: ${{ secrets.GCP_SECRET_PROD }}
-    steps:
-      - name: "Checkout code"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Run 'terraform setup'
-        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5
-
-      - name: Run 'terraform init'
-        run: terraform init
-
-      - name: Run 'terraform fmt'
-        run: terraform fmt -check
-
-      - name: Run 'terraform validate'
-        run: terraform validate
-
-      - name: Run 'terraform plan'
-        run: terraform plan
-
-  terraform-apply-dev:
-    needs: terraform-plan-dev
-    name: "terraform apply gcp-dev"
-    runs-on: ubuntu-latest
-    concurrency: terraform-plan-dev, terraform-apply-dev
-    defaults:
-      run:
-        working-directory: ${{ env.DEV_DIR }}
-
-    env:
-      GOOGLE_CREDENTIALS: ${{ secrets.GCP_SECRET_DEV }}
-    steps:
-      - name: "Checkout code"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Run 'terraform setup'
-        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5
-
-      - name: Run 'terraform init'
-        run: terraform init
+        run: terraform plan -out=tfplan
 
       - name: Run 'terraform apply'
-        run: terraform apply -auto-approve
-
-  terraform-apply-prod:
-    needs: terraform-plan-prod
-    name: "terraform apply gcp-prod"
-    runs-on: ubuntu-latest
-    concurrency: terraform-plan-prod, terraform-apply-prod
-    defaults:
-      run:
-        working-directory: ${{ env.PROD_DIR }}
-
-    env:
-      GOOGLE_CREDENTIALS: ${{ secrets.GCP_SECRET_PROD }}
-    steps:
-      - name: "Checkout code"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Run 'terraform setup'
-        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5
-
-      - name: Run 'terraform init'
-        run: terraform init
-
-      - name: Run 'terraform apply'
-        run: terraform apply -auto-approve
+        run: terraform apply tfplan

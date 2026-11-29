@@ -14,18 +14,18 @@ resource "google_iam_workload_identity_pool_provider" "github-provider" {
   display_name                       = "OIDC provider for bomlo-dbt repo"
 
   attribute_mapping = {
-    "google.subject"="assertion.sub"
-    "attribute.actor"="assertion.actor"
-    "attribute.repository"="assertion.repository"
-    "attribute.repository_owner"="assertion.repository_owner"
+    "google.subject"             = "assertion.sub"
+    "attribute.actor"            = "assertion.actor"
+    "attribute.repository"       = "assertion.repository"
+    "attribute.repository_owner" = "assertion.repository_owner"
   }
 
   # Bare workflows som kjører på main, kan logge inn, ikke workflows på andre brancher eller PR-er
   attribute_condition = "assertion.repository == \"${var.repo_full_name}\" && assertion.ref == \"${var.allowed_ref}\""
 
   oidc {
-    issuer_uri="https://token.actions.githubusercontent.com"
-  } 
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
 }
 
 # Make a SA for the dbt workload pool
@@ -41,7 +41,7 @@ resource "google_service_account" "dbt-workload-pool-sa" {
 resource "google_service_account_iam_member" "workpool-user" {
   service_account_id = google_service_account.dbt-workload-pool-sa.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.dbt-workload-pool.name}/attribute.repository/${var.repo_full_name}" 
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.dbt-workload-pool.name}/attribute.repository/${var.repo_full_name}"
 }
 
 # Grant roles to the service account
@@ -51,7 +51,7 @@ resource "google_project_iam_member" "dbt-workload-pool-grants" {
   role     = each.value
   member   = "serviceAccount:${google_service_account.dbt-workload-pool-sa.email}"
 
-  depends_on = [ google_iam_workload_identity_pool_provider.github-provider ]
+  depends_on = [google_iam_workload_identity_pool_provider.github-provider]
 }
 
 output "workpool-sa-email" {
