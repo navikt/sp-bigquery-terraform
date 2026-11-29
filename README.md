@@ -19,13 +19,41 @@ Ressursene ligger i `dev/` og `prod/`, med felles moduler i `modules/`. GitHub A
 
 ## Hvordan kjøre Terraform lokalt
 
-Dersom terraform allerede er satt opp og initiert for repo slik at bygg på GA fungerer, og du kun ønsker å inspisere hva terraform finner og rapporterer av endringer:
+Denne oppskriften gjelder når state-bøtten allerede finnes, slik den gjør i dev og prod.
+Du trenger [mise](https://mise.jdx.dev/getting-started.html), gcloud og tilgang til GCP-prosjektet,
+state-bøtten og hemmelighetene Terraform leser.
 
-Følg oppskriften under fra og med pkt. 4 (Installer Terraform lokalt) til pkt. 6 (Kjør kode lokalt).
+Kjør fra roten av repoet. `mise install` installerer Terraform-versjonen i `mise.toml`, som også brukes i CI:
+
+```sh
+mise trust
+mise install
+gcloud auth application-default login
+cd dev # Bruk prod for produksjon
+mise exec -- terraform init -lockfile=readonly
+mise exec -- terraform plan -out=tfplan
+```
+
+`plan` viser foreslåtte endringer uten å endre ressursene. For å se bare avvik mellom state og
+ressursene i GCP kan du i stedet kjøre `mise exec -- terraform plan -refresh-only`.
+Ingen av kommandoene oppretter state-bøtten.
+
+Vanlige endringer går gjennom pull request og GitHub Actions. Hvis du må gjøre en godkjent endring lokalt,
+kan du bruke planen du nettopp har gjennomgått:
+
+```sh
+mise exec -- terraform apply tfplan
+```
+
+Planfiler og state kan inneholde hemmeligheter. Ikke legg dem i Git eller del dem.
 
 ## Hvordan sette opp repo med Terraform første gang
 
-Opprettelse av bucket og bruk av denne for terraform state må gjøres i to separate steg. Dette må gjøres lokalt fordi uten terraform state i bucketen så vil ikke GitHub Actions ha mulighet til å ta vare på state mellom kjøringer. Hvis vi prøver å gjøre dette via GitHub Actions vil bruk av bucket for terraform state feile da den i tillegg vil forsøke å opprette bucketen på nytt, fordi staten ikke har spor av opprettelsen av bucketen.
+Dette gjelder bare et nytt miljø uten state-bøtte eller eksisterende Terraform-state.
+Ikke bruk oppskriften for dev eller prod som allerede er satt opp.
+
+Opprett state-bøtten med lokal state først, og flytt deretter state til GCS.
+GitHub Actions kan ikke gjøre førstegangsoppsettet, siden workflowen bruker GCS-backenden fra starten.
 
 1. Opprett service account i GCP med permissions:
 
@@ -42,38 +70,41 @@ Opprettelse av bucket og bruk av denne for terraform state må gjøres i to sepa
    - Key lagres til fil lokalt
    - Flytt filene til hjemmeområde og endre rettigheter slik: chmod go-rwx ~/tbd-terraform-\*.key
 
-3. Legg inn filen med service account keyen i [GitHub secret](https://github.com/navikt/bomlo-bigquery-terraform/settings/secrets/actions) (våre secrets heter GCP_SECRET_DEV og GCP_SECRET_PROD)
+3. Legg nøkkelen i en [GitHub secret](https://github.com/navikt/sp-bigquery-terraform/settings/secrets/actions).
+   Workflowen bruker `GCP_SECRET_DEV` og `GCP_SECRET_PROD`.
 
-4. Installer Terraform lokalt
+4. Installer Terraform med mise og logg inn med gcloud som beskrevet under
+   [Hvordan kjøre Terraform lokalt](#hvordan-kjøre-terraform-lokalt), men vent med `terraform init`.
+   Velg mappen for det nye miljøet.
 
-   F.eks med brew: `brew install terraform`
+5. Fjern midlertidig `backend "gcs"`-blokken fra miljøets `main.tf`.
+   Initialiser med lokal state og lag en plan som bare oppretter state-bøtten:
 
-5. Velg miljø og logg inn
+   ```sh
+   mise exec -- terraform init -lockfile=readonly
+   mise exec -- terraform plan -target=module.google_storage_bucket -out=tfplan
+   ```
 
-   - Gå til mappe du skal kjøre terraform fra (prod eller dev): `cd dev`
-   - Sett context (dev-gcp/prod-gcp): `kubectl config use-context dev-gcp`
-   - Kjør kommando: `gcloud auth application-default login`
+   Gjennomgå planen før du kjører `mise exec -- terraform apply tfplan`.
+   `-target` brukes bare for dette førstegangsoppsettet, ikke for vanlige endringer.
 
-6. Kjør kode lokalt for å opprette bucket (men ikke prøv å bruke den enda). Se kode i [commit](https://github.com/navikt/bomlo-bigquery-terraform/commit/3a6b7edb78a29052cd1e1dfae54c5ac3404768f8)
+6. Sett tilbake GCS-backenden med navnet på den nye bøtten, og flytt lokal state til GCS:
+
+   ```sh
+   mise exec -- terraform init -migrate-state
    ```
-   terraform init
-   terraform plan -refresh-only -detailed-exitcode
+
+   Bekreft kopieringen når Terraform spør. Behold lokal state til flyttingen er fullført.
+
+7. Lag en ny plan uten `-target`, gjennomgå den og opprett resten av ressursene:
+
+   ```sh
+   mise exec -- terraform plan -out=tfplan
+   mise exec -- terraform apply tfplan
    ```
-7. Gjør eventuelle endringer i terraform-filer, og for å se resultatet av dem kjør følgende kommando:
-   ```
-   terraform plan -detailed-exitcode
-   ```
-   (forskjellen på `terraform plan -refresh-only` og `terraform plan` kan du lese om [her](https://medium.com/code-oil/understanding-terraform-plan-apply-refresh-only-the-myths-and-fixing-drift-5963207a1df8))
-8. Når du er fornøyd med endringene terraform rapporterer om i punktet over, kjør følgende kommando:
-   ```
-   terraform apply
-   ```
-9. Kjør kode lokalt for å bruke bucket for state. Se kode i [commit](https://github.com/navikt/bomlo-bigquery-terraform/commit/42b61393184652e12f2efaf9bb974e7c7cfbeefb)
-   ```
-   terraform init
-   ```
-10. Endre context til miljø det ikke er kjørt for å gjenta nødvendige steg over.
-11. Nå kan workflowen pushes
+
+8. Gjenta oppsettet for eventuelle andre nye miljøer. Først når state ligger i GCS,
+   kan GitHub Actions overta kjøringen. Ikke commit den midlertidige fjerningen av backenden.
 
 ## Hvordan sette opp en datastream i GCP med terraform
 

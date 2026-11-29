@@ -14,3 +14,11 @@ updates:
       default-days: 7
       exclude:
         - "navikt/sykepenger-github-workflows*"
+  - package-ecosystem: "terraform"
+    directories:
+      - "/dev"
+      - "/prod"
+    multi-ecosystem-group: "dependencies"
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
