@@ -48,11 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - environment: dev
-            credentials_secret: GCP_SECRET_DEV
-          - environment: prod
-            credentials_secret: GCP_SECRET_PROD
+        environment: [dev, prod]
     concurrency:
       group: terraform-${{ matrix.environment }}
       cancel-in-progress: false
@@ -61,8 +57,18 @@ jobs:
         working-directory: ./${{ matrix.environment }}
 
     env:
-      GOOGLE_CREDENTIALS: ${{ secrets[matrix.credentials_secret] }}
+      GOOGLE_CREDENTIALS: ${{ (matrix.environment == 'prod' && secrets.GCP_SECRET_PROD) || (matrix.environment == 'dev' && secrets.GCP_SECRET_DEV) || '' }}
     steps:
+      - name: "Check credentials"
+        working-directory: .
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+        run: |
+          if [ -z "$GOOGLE_CREDENTIALS" ]; then
+            echo "::error::Fant ingen GCP-credentials for $ENVIRONMENT"
+            exit 1
+          fi
+
       - name: "Checkout code"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
